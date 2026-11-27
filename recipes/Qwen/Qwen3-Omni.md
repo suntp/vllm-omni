@@ -302,7 +302,7 @@ python examples/offline_inference/qwen3_omni/end2end.py \
   --query-type text \
   --stage-init-timeout 1800 \
   --init-timeout 1800 \
-  --output-wav qwen3omni_output
+  --output-dir qwen3omni_output
 ```
 
 #### Verification

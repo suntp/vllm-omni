@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 """
 This example shows how to use vLLM for running offline inference
 with the correct prompt format on Qwen3-Omni (thinker only).
@@ -7,6 +7,7 @@ with the correct prompt format on Qwen3-Omni (thinker only).
 
 import os
 import time
+import warnings
 from typing import NamedTuple
 
 import numpy as np
@@ -24,6 +25,21 @@ from vllm_omni.entrypoints.omni import Omni
 from vllm_omni.utils.tracking_parser import TrackingArgumentParser
 
 SEED = 42
+DEFAULT_OUTPUT_DIR = "output_audio"
+
+
+def resolve_output_dir(args) -> str:
+    """Return the output directory, preferring ``--output-dir`` over ``--output-wav``."""
+    if args.output_dir is not None:
+        if args.output_wav is not None:
+            warnings.warn(
+                "--output-wav is deprecated and ignored because --output-dir is set.", FutureWarning, stacklevel=2
+            )
+        return args.output_dir
+    if args.output_wav is not None:
+        warnings.warn("--output-wav is deprecated; use --output-dir instead.", FutureWarning, stacklevel=2)
+        return args.output_wav
+    return DEFAULT_OUTPUT_DIR
 
 
 class QueryResult(NamedTuple):
@@ -357,8 +373,7 @@ def main(args):
     if profiler_enabled:
         omni.start_profile(stages=args.profiler_stages)
     omni_generator = omni.generate(prompts, sampling_params_list, py_generator=args.py_generator)
-    # Determine output directory: prefer --output-dir; fallback to --output-wav
-    output_dir = args.output_dir if getattr(args, "output_dir", None) else args.output_wav
+    output_dir = args.output_dir
     os.makedirs(output_dir, exist_ok=True)
 
     total_requests = len(prompts)
@@ -461,9 +476,14 @@ def parse_args():
         help="Timeout for initializing stages in seconds (default: 300)",
     )
     parser.add_argument(
+        "--output-dir",
+        default=None,
+        help=f"Directory for generated text and audio files (default: {DEFAULT_OUTPUT_DIR}).",
+    )
+    parser.add_argument(
         "--output-wav",
-        default="output_audio",
-        help="[Deprecated] Output wav directory (use --output-dir).",
+        default=None,
+        help="[Deprecated] Use --output-dir. Ignored when --output-dir is also set.",
     )
     parser.add_argument(
         "--num-prompts",
@@ -554,7 +574,9 @@ def parse_args():
         help="Model dtype (auto, half, float16, bfloat16, float, float32).",
     )
 
-    return parser.parse_args()
+    args = parser.parse_args()
+    args.output_dir = resolve_output_dir(args)
+    return args
 
 
 if __name__ == "__main__":

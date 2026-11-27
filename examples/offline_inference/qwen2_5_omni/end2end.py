@@ -8,6 +8,7 @@ with the correct prompt format on Qwen2.5-Omni
 import json
 import os
 import time
+import warnings
 from typing import NamedTuple
 
 import numpy as np
@@ -25,6 +26,21 @@ from vllm_omni.utils.profiler import add_profiler_config_arg
 from vllm_omni.utils.tracking_parser import TrackingArgumentParser
 
 SEED = 42
+DEFAULT_OUTPUT_DIR = "output_audio"
+
+
+def resolve_output_dir(args) -> str:
+    """Return the output directory, preferring ``--output-dir`` over ``--output-wav``."""
+    if args.output_dir is not None:
+        if args.output_wav is not None:
+            warnings.warn(
+                "--output-wav is deprecated and ignored because --output-dir is set.", FutureWarning, stacklevel=2
+            )
+        return args.output_dir
+    if args.output_wav is not None:
+        warnings.warn("--output-wav is deprecated; use --output-dir instead.", FutureWarning, stacklevel=2)
+        return args.output_wav
+    return DEFAULT_OUTPUT_DIR
 
 
 class QueryResult(NamedTuple):
@@ -388,8 +404,7 @@ def main(args):
         omni.start_profile(stages=[0])
     omni_generator = omni.generate(prompts, sampling_params_list, py_generator=args.py_generator)
 
-    # Determine output directory: prefer --output-dir; fallback to --output-wav
-    output_dir = args.output_dir if getattr(args, "output_dir", None) else args.output_wav
+    output_dir = args.output_dir
     os.makedirs(output_dir, exist_ok=True)
 
     total_requests = len(prompts)
@@ -481,9 +496,14 @@ def parse_args():
     )
     add_profiler_config_arg(parser)
     parser.add_argument(
+        "--output-dir",
+        default=None,
+        help=f"Directory for generated text and audio files (default: {DEFAULT_OUTPUT_DIR}).",
+    )
+    parser.add_argument(
         "--output-wav",
-        default="output_audio",
-        help="[Deprecated] Output wav directory (use --output-dir).",
+        default=None,
+        help="[Deprecated] Use --output-dir. Ignored when --output-dir is also set.",
     )
     parser.add_argument(
         "--num-prompts",
@@ -584,7 +604,9 @@ def parse_args():
         choices=["random", "round-robin", "least-queue-length"],
         help="StagePool load-balancer policy for replicated stages (orchestrator-level knob).",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    args.output_dir = resolve_output_dir(args)
+    return args
 
 
 if __name__ == "__main__":
